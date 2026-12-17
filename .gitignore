@@ -1,18 +1,19 @@
-## Артефакты сборки .NET
-bin/
-obj/
-[Dd]ebug/
-[Rr]elease/
-*.user
-*.suo
+## Артефакты сборки
+/waterlevel
+/bin/
+/dist/
 
 ## Каталоги IDE
-.vs/
 .vscode/
 .idea/
 
+## Локальные данные
+/data/
+*.db
+*.db-shm
+*.db-wal
+
 ## Локальные настройки и секреты
-appsettings.*.local.json
 *.env
 .env
 .env.*

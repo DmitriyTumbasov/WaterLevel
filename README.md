@@ -91,4 +91,4 @@ bash deploy/migrate-postgres-to-sqlite.sh
 
 ## Деплой
 
-`Release` собирает один distroless-образ с Go-бинарником. `Deploy staging` и `Deploy production` настраиваются SSH-секретами **нового сервера** и управляют только контейнером приложения и SQLite volume. Пароль PostgreSQL для новых выкатов больше не нужен.
+`Release` собирает один distroless-образ с Go-бинарником. `Deploy production` вручную выкатывает SHA-тег на **новый сервер** и управляет только контейнером приложения и SQLite volume. Пароль PostgreSQL для выката не нужен.

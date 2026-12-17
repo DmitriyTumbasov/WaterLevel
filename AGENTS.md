@@ -137,16 +137,15 @@ bash deploy/migrate-postgres-to-sqlite.sh
 ## Деплой
 
 Схема: коммит в `main` → `Release` публикует SHA-тег в
-`ghcr.io/dmitriytumbasov/waterlevel` → `Deploy staging` выкатывает его на новый сервер.
-Прод выкатывается только вручную через `Deploy production` с одобрением человека.
+`ghcr.io/dmitriytumbasov/waterlevel`. Прод выкатывается только вручную через
+`Deploy production` с одобрением человека.
 
 | Окружение | Порт | Проект compose | Опрос источника | Откат |
 |---|---|---|---|---|
-| staging | 8081 | `waterlevel-staging` | раз в 6 часов | вручную |
 | production | 8080 | `waterlevel-production` | раз в час | автоматический |
 
 - Выкатывается только SHA-тег. `latest` для выката и отката не использовать.
-- SSH-секреты окружений GitHub должны указывать на новый сервер.
+- SSH-секреты окружения `production` должны указывать на новый сервер.
 - На проде неудачный smoke-тест возвращает предыдущий Go-образ автоматически.
 - `deploy/docker-compose.yml` содержит только web и SQLite volume.
 - Новый сервер не собирает образ и не хранит исходный код.

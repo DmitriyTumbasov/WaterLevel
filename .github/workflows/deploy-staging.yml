@@ -27,7 +27,7 @@ jobs:
     # Автозапуск — только после успешного релиза. Ручной запуск проходит всегда.
     if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    # Пароль базы берётся из секретов этого окружения, а не репозитория.
+    # SSH-ключи и адрес сервера берутся из секретов этого окружения.
     environment: staging
 
     env:
@@ -96,26 +96,22 @@ jobs:
 
           echo "known_hosts: записей $(wc -l < ~/.ssh/known_hosts), приватный ключ читается"
 
-      - name: Доставить конфигурацию на сервер
+      - name: Доставить новую конфигурацию на сервер
         env:
           HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           USER_NAME: ${{ secrets.DEPLOY_SSH_USER }}
           SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT || 22 }}
           APP_IMAGE: ${{ steps.image.outputs.ref }}
-          PG_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
         run: |
-          # Пароль едет файлом, а не аргументом команды: аргументы видны
-          # в списке процессов на сервере, содержимое .env — нет.
+          # Перенос данных со старого сервера выполняется отдельным скриптом;
+          # этот выкат управляет только Go-приложением и SQLite volume.
           umask 077
           cat > env.deploy <<EOF
           APP_IMAGE=${APP_IMAGE}
           APP_PORT=${APP_PORT}
-          POSTGRES_PASSWORD=${PG_PASSWORD}
           COLLECT_INTERVAL_MINUTES=${COLLECT_INTERVAL_MINUTES}
           EOF
 
-          # Каталог создаём сами: выкат не должен зависеть от того,
-          # выполнил ли кто-то однажды mkdir вручную.
           ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" "$USER_NAME@$HOST" \
             "mkdir -p '$DEPLOY_DIR'"
 

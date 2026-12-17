@@ -1,18 +1,14 @@
 name: CI
 
-# Запускаем на каждый PR в main и на коммиты, попавшие в main.
 on:
   pull_request:
     branches: [main]
   push:
     branches: [main]
 
-# Минимально необходимые права: воркфлоу только читает код.
-# Ничего не комментирует в PR, не пишет в репозиторий, не публикует пакеты.
 permissions:
   contents: read
 
-# Если в ветку прилетел новый коммит — старый прогон отменяем.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -26,30 +22,32 @@ jobs:
       - name: Получить код
         uses: actions/checkout@v4
 
-      - name: Установить .NET SDK
-        uses: actions/setup-dotnet@v4
+      - name: Установить Go
+        uses: actions/setup-go@v5
         with:
-          # Версия берётся из global.json — одна и та же локально и в CI.
-          global-json-file: global.json
-          cache: true
-          cache-dependency-path: '**/packages.lock.json'
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
 
-      - name: Восстановить зависимости
-        # --locked-mode: упасть, если packages.lock.json не совпадает с csproj.
-        # Любое изменение зависимостей обязано приехать в PR явным диффом.
-        run: dotnet restore WaterLevel.sln --locked-mode
+      - name: Загрузить зависимости
+        run: go mod download
 
       - name: Проверить форматирование
-        run: dotnet format WaterLevel.sln --verify-no-changes --no-restore
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Файлы требуют gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
 
-      - name: Собрать проект
-        # -warnaserror: предупреждения компилятора валят сборку.
-        # Сейчас их 0, и это стоит удерживать.
-        run: dotnet build WaterLevel.sln -c Release --no-restore -warnaserror
+      - name: Статический анализ
+        run: go vet ./...
 
       - name: Тесты
-        # --no-build: используем то, что собрали шагом выше, а не пересобираем.
-        run: dotnet test WaterLevel.sln -c Release --no-build --logger "console;verbosity=normal"
+        run: go test ./...
+
+      - name: Собрать приложение
+        run: go build ./...
 
   docker:
     name: Сборка Docker-образа
@@ -60,7 +58,4 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Собрать образ
-        # Только сборка, без публикации куда-либо: проверяем, что артефакт
-        # деплоя вообще собирается. Контекст сборки — WaterLevel.Web,
-        # так же как в docker-compose.yml.
-        run: docker build -f WaterLevel.Web/Dockerfile -t waterlevel-web:ci WaterLevel.Web
+        run: docker build -t waterlevel-web:ci .

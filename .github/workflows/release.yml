@@ -51,15 +51,15 @@ jobs:
         env:
           IMAGE: ${{ steps.image.outputs.name }}
           SHA: ${{ github.sha }}
+        # Контекст — корень репозитория, где находятся go.mod и Dockerfile.
         # Два тега на один образ:
         #   <sha>  — неизменяемый, именно он указывается при выкате и откате;
         #   latest — подвижный, только для ручных проверок.
         run: |
           docker build \
-            -f WaterLevel.Web/Dockerfile \
             -t "$IMAGE:$SHA" \
             -t "$IMAGE:latest" \
-            WaterLevel.Web
+            .
 
       - name: Опубликовать образ
         env:

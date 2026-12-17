@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
-#
-# Выполняется НА СЕРВЕРЕ: workflow отправляет этот скрипт в ssh на stdin.
-# Секретов не принимает — пароль базы лежит в .env рядом с compose-файлом.
-#
-# Ожидаемые переменные окружения:
-#   DEPLOY_DIR  каталог с docker-compose.yml и .env
-#   PROJECT     имя compose-проекта, изолирует окружения друг от друга
-#   APP_PORT    порт, на котором проверяем живость
+# Выполняется на новом сервере. Миграция со старого сервера — отдельная
+# одноразовая операция, deploy/migrate-postgres-to-sqlite.sh.
 
 set -euo pipefail
 
@@ -15,13 +9,20 @@ set -euo pipefail
 : "${APP_PORT:?не задан APP_PORT}"
 
 cd "$DEPLOY_DIR"
+COMPOSE_FILE_PATH="$DEPLOY_DIR/docker-compose.yml"
+ENV_FILE="$DEPLOY_DIR/.env"
 
-# Код ответа /health без внешних утилит.
-#
-# Сначала пробуем curl, а если его нет — обходимся самим bash: он умеет
-# открывать TCP-соединение через /dev/tcp. Зависеть от набора утилит
-# на сервере не хочется: curl легко оказывается snap-пакетом, а /snap/bin
-# отсутствует в PATH неинтерактивной SSH-сессии, в которой идёт выкат.
+for file in "$COMPOSE_FILE_PATH" "$ENV_FILE"; do
+  if [ ! -f "$file" ]; then
+    echo "ОШИБКА: нет файла $file" >&2
+    exit 1
+  fi
+done
+
+compose() {
+  docker compose -p "$PROJECT" -f "$COMPOSE_FILE_PATH" --project-directory "$DEPLOY_DIR" --env-file "$ENV_FILE" "$@"
+}
+
 http_status() {
   if command -v curl >/dev/null 2>&1; then
     curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${APP_PORT}/health"
@@ -33,72 +34,57 @@ http_status() {
   printf 'GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
   IFS= read -r status_line <&3 || { exec 3<&- 3>&-; return 1; }
   exec 3<&- 3>&-
-
-  # Строка вида "HTTP/1.1 200 OK" — нужен второй элемент.
   set -- $status_line
   printf '%s' "${2:-}"
 }
 
-COMPOSE_FILE_PATH="$DEPLOY_DIR/docker-compose.yml"
-
-echo "==> Каталог выката: $(pwd), пользователь $(id -un)"
-ls -la "$DEPLOY_DIR"
-
-if [ ! -f "$COMPOSE_FILE_PATH" ]; then
-  echo "ОШИБКА: нет compose-файла $COMPOSE_FILE_PATH" >&2
-  echo "Он должен приезжать шагом доставки конфигурации." >&2
-  exit 1
-fi
-
-# Путь к файлу задаётся явно, а не ищется по текущему каталогу:
-# так поведение не зависит от того, из какого каталога запущен скрипт.
-compose() {
-  docker compose -p "$PROJECT" -f "$COMPOSE_FILE_PATH" --project-directory "$DEPLOY_DIR" "$@"
-}
-
-echo "==> Тянем образ из реестра"
-compose pull
-
-# Ждём, пока /health ответит 200. Возвращает 0 при успехе.
 wait_for_health() {
   local attempts="$1" attempt code
-
   for attempt in $(seq 1 "$attempts"); do
     code=$(http_status || true)
-
     if [ "$code" = "200" ]; then
       echo "OK: /health ответил 200 с попытки ${attempt}"
       return 0
     fi
-
     echo "попытка ${attempt}: код ${code:-нет ответа}"
     sleep 5
   done
-
   return 1
 }
 
-# Образ, который работает прямо сейчас, — цель отката.
-# При самом первом выкате его нет, и откатываться будет некуда: это нормально.
+target_image=$(grep -E '^APP_IMAGE=' "$ENV_FILE" | cut -d= -f2- || true)
+if [ -z "$target_image" ]; then
+  echo "ОШИБКА: APP_IMAGE не задан в $ENV_FILE" >&2
+  exit 1
+fi
+
 previous_image=""
 if running_id=$(compose ps -q web 2>/dev/null) && [ -n "$running_id" ]; then
   previous_image=$(docker inspect --format '{{.Config.Image}}' "$running_id" 2>/dev/null || true)
 fi
 
-target_image=$(grep -E '^APP_IMAGE=' "$DEPLOY_DIR/.env" | cut -d= -f2- || true)
+backup_dir="$DEPLOY_DIR/backups/$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -m 700 -p "$backup_dir"
+cp -p "$COMPOSE_FILE_PATH" "$backup_dir/docker-compose.yml"
+cp -p "$ENV_FILE" "$backup_dir/.env"
+chmod 600 "$backup_dir/.env"
 
+echo "==> Каталог выката: $(pwd), пользователь $(id -un)"
+echo "==> Целевой образ: $target_image"
 if [ -n "$previous_image" ]; then
   echo "==> Сейчас работает: $previous_image"
 else
-  echo "==> Работающего контейнера нет, это первый выкат"
+  echo "==> Работающего web-контейнера нет, это первый выкат"
 fi
+
+echo "==> Тянем образ из реестра"
+compose pull
 
 echo "==> Поднимаем сервисы"
 compose up -d --remove-orphans
 
 echo "==> Smoke-тест: ждём ответ /health"
 if wait_for_health 30; then
-  # Старые образы копятся с каждым выкатом и забивают диск.
   docker image prune -f >/dev/null 2>&1 || true
   exit 0
 fi
@@ -112,16 +98,16 @@ compose logs --tail 80 web >&2
 if [ "${ROLLBACK_ON_FAILURE:-false}" != "true" ]; then
   exit 1
 fi
-
-if [ -z "$previous_image" ] || [ "$previous_image" = "$target_image" ]; then
-  echo "Откатываться некуда: предыдущий образ неизвестен или совпадает с новым." >&2
+if [ -z "$previous_image" ]; then
+  echo "Откатываться некуда: предыдущий образ неизвестен." >&2
   exit 1
 fi
 
 echo "==> ОТКАТ на $previous_image" >&2
-# Переменная окружения имеет приоритет над .env, поэтому подмена образа
-# не требует переписывать файл на сервере.
-APP_IMAGE="$previous_image" compose up -d --remove-orphans
+cp -p "$backup_dir/docker-compose.yml" "$COMPOSE_FILE_PATH"
+cp -p "$backup_dir/.env" "$ENV_FILE"
+chmod 600 "$ENV_FILE"
+compose up -d --remove-orphans
 
 echo "==> Проверяем живость после отката" >&2
 if wait_for_health 24; then
@@ -129,5 +115,4 @@ if wait_for_health 24; then
 else
   echo "ОТКАТ НЕ ПОМОГ: сервис не отвечает и на прежнем образе. Нужно вмешательство." >&2
 fi
-
 exit 1

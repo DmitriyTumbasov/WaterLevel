@@ -26,7 +26,7 @@ jobs:
     name: Выкат на прод
     runs-on: ubuntu-latest
     # Окружение production защищено обязательным одобрением: job не начнётся,
-    # пока человек не подтвердит запуск. Здесь же лежит пароль базы прода.
+    # пока человек не подтвердит запуск. Здесь же лежат его SSH-секреты.
     environment: production
 
     env:
@@ -87,19 +87,19 @@ jobs:
             exit 1
           fi
 
-      - name: Доставить конфигурацию на сервер
+      - name: Доставить новую конфигурацию на сервер
         env:
           HOST: ${{ secrets.DEPLOY_SSH_HOST }}
           USER_NAME: ${{ secrets.DEPLOY_SSH_USER }}
           SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT || 22 }}
           APP_IMAGE: ${{ steps.image.outputs.ref }}
-          PG_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
         run: |
+          # Перенос данных со старого сервера выполняется отдельным скриптом;
+          # этот выкат управляет только Go-приложением и SQLite volume.
           umask 077
           cat > env.deploy <<EOF
           APP_IMAGE=${APP_IMAGE}
           APP_PORT=${APP_PORT}
-          POSTGRES_PASSWORD=${PG_PASSWORD}
           COLLECT_INTERVAL_MINUTES=${COLLECT_INTERVAL_MINUTES}
           EOF
 

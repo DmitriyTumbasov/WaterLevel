@@ -197,43 +197,56 @@
             }
         });
 
-        async function loadData() {
-            statusNode.textContent = "Загрузка данных...";
+        let dataRequestInProgress = false;
 
-            const [latestResponse, historyResponse] = await Promise.all([
-                fetch("/api/water-level/latest"),
-                fetch("/api/water-level/history")
-            ]);
-
-            if (!historyResponse.ok) {
-                throw new Error("Не удалось загрузить историю");
+        async function loadData(showProgress = true) {
+            if (dataRequestInProgress) {
+                return;
             }
 
-            const history = await historyResponse.json();
-            const latest = latestResponse.ok ? await latestResponse.json() : null;
-
-            chart.data.labels = history.map(item =>
-                new Date(item.observedAt).toLocaleString("ru-RU", {
-                    day: "2-digit",
-                    month: "2-digit",
-                    hour: "2-digit",
-                    minute: "2-digit"
-                })
-            );
-            chart.data.datasets[0].data = history.map(item => item.level);
-            chart.update();
-
-            if (latest) {
-                latestLevel.textContent = `${latest.level} см`;
-                latestTime.textContent = new Date(latest.observedAt).toLocaleString("ru-RU");
-            } else {
-                latestLevel.textContent = "--";
-                latestTime.textContent = "--";
+            dataRequestInProgress = true;
+            if (showProgress) {
+                statusNode.textContent = "Загрузка данных...";
             }
 
-            statusNode.textContent = history.length
-                ? `Записей в истории: ${history.length}`
-                : "В базе пока нет данных.";
+            try {
+                const [latestResponse, historyResponse] = await Promise.all([
+                    fetch("/api/water-level/latest"),
+                    fetch("/api/water-level/history")
+                ]);
+
+                if (!historyResponse.ok) {
+                    throw new Error("Не удалось загрузить историю");
+                }
+
+                const history = await historyResponse.json();
+                const latest = latestResponse.ok ? await latestResponse.json() : null;
+
+                chart.data.labels = history.map(item =>
+                    new Date(item.observedAt).toLocaleString("ru-RU", {
+                        day: "2-digit",
+                        month: "2-digit",
+                        hour: "2-digit",
+                        minute: "2-digit"
+                    })
+                );
+                chart.data.datasets[0].data = history.map(item => item.level);
+                chart.update();
+
+                if (latest) {
+                    latestLevel.textContent = `${latest.level} см`;
+                    latestTime.textContent = new Date(latest.observedAt).toLocaleString("ru-RU");
+                } else {
+                    latestLevel.textContent = "--";
+                    latestTime.textContent = "--";
+                }
+
+                statusNode.textContent = history.length
+                    ? `Записей в истории: ${history.length}`
+                    : "В базе пока нет данных.";
+            } finally {
+                dataRequestInProgress = false;
+            }
         }
 
         refreshButton.addEventListener("click", async () => {
@@ -247,6 +260,12 @@
                 refreshButton.disabled = false;
             }
         });
+
+        window.setInterval(() => {
+            loadData(false).catch(error => {
+                statusNode.textContent = error.message;
+            });
+        }, 60000);
 
         loadData().catch(error => {
             statusNode.textContent = error.message;

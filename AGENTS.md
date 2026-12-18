@@ -142,7 +142,7 @@ bash deploy/migrate-postgres-to-sqlite.sh
 
 | Окружение | Порт | Проект compose | Опрос источника | Откат |
 |---|---|---|---|---|
-| production | 8080 | `waterlevel-production` | раз в час | автоматический |
+| production | 8080 | `waterlevel-production` | раз в 15 минут | автоматический |
 
 - Выкатывается только SHA-тег. `latest` для выката и отката не использовать.
 - SSH-секреты окружения `production` должны указывать на новый сервер.

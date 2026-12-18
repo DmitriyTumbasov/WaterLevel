@@ -31,7 +31,7 @@ jobs:
 
     env:
       APP_PORT: 8080
-      COLLECT_INTERVAL_MINUTES: 60
+      COLLECT_INTERVAL_MINUTES: 15
       PROJECT: waterlevel-production
       DEPLOY_DIR: /opt/waterlevel/production
       # На проде неудачный smoke-тест возвращает предыдущий образ.

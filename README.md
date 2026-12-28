@@ -93,48 +93,4 @@ bash deploy/migrate-postgres-to-sqlite.sh
 
 ## Деплой
 
-`Release` собирает один distroless-образ с Go-бинарником. `Deploy production` вручную выкатывает SHA-тег на **новый сервер**. Пароль PostgreSQL для выката не нужен.
-
-### Caddy и HTTPS
-
-Production-конфигурация включает два сервиса:
-
-- `web` — Go-приложение и SQLite; его порт `8080` доступен только во внутренней Docker-сети;
-- `caddy` — принимает внешние запросы на TCP-портах `80` и `443`, перенаправляет HTTP на HTTPS и проксирует запросы к `web:8080`.
-
-Настройки проксирования находятся в `deploy/Caddyfile`. Caddy автоматически получает и продлевает сертификат Let’s Encrypt. Сертификаты и внутренняя конфигурация хранятся в named volumes `caddy-data` и `caddy-config`; эти volumes нужно сохранять при обновлениях и откатах.
-
-Workflow доставляет на сервер `docker-compose.yml`, `Caddyfile` и `.env`. После запуска он проверяет `https://$APP_DOMAIN/health` через локальный HTTPS-порт сервера, включая проверку сертификата. При неуспешном smoke-тесте предусмотрен автоматический откат Go-образа. CI проверяет синтаксис production Compose и Caddyfile.
-
-**Домен обязателен для этой конфигурации.** Без `APP_DOMAIN` workflow остановится до выката. Вариант доступа только по IP без HTTPS в этой конфигурации не используется.
-
-### Подготовка к первому выкату
-
-1. Выбрать домен, например `water.example.com`, и создать A-запись на IPv4-адрес нового сервера. AAAA-запись добавлять только при настроенном IPv6.
-2. Дождаться применения DNS и открыть на сервере входящие TCP-порты `80` и `443`. Оба порта нужны Caddy для проверки домена, выпуска сертификата и редиректа на HTTPS.
-3. В репозитории открыть **Settings → Environments → production → Environment variables** и создать переменную:
-   ```text
-   APP_DOMAIN=water.example.com
-   ```
-   Указать реальный домен без `https://`, порта и пути. Это обычная переменная окружения, не secret. Прежние SSH-секреты production остаются необходимы.
-4. Убедиться, что на сервере установлены Docker Compose и `curl`.
-
-### Выкат, проверка и откат
-
-1. После попадания изменений в `main` дождаться завершения workflow `Release` и публикации SHA-тега образа.
-2. Запустить **Actions → Deploy production**, указать SHA-тег в `image_tag` либо оставить поле пустым для текущей вершины `main`, затем подтвердить выкат в окружении `production`.
-3. При первом запуске Caddy выпустит сертификат. Workflow завершится успешно только после ответа `200` от HTTPS health-проверки.
-4. Проверить `https://<домен>/health` и открыть `https://<домен>/` в браузере.
-
-Посмотреть состояние и логи на сервере:
-
-```bash
-cd /opt/waterlevel/production
-docker compose -p waterlevel-production --env-file .env ps
-docker compose -p waterlevel-production --env-file .env logs --tail 100 caddy
-docker compose -p waterlevel-production --env-file .env logs --tail 100 web
-```
-
-Последующие обновления выполняются тем же workflow. Для ручного отката запустить `Deploy production` с предыдущим SHA-тегом. Не удалять `caddy-data`, `caddy-config` и `sqlite-data`: в них хранятся сертификаты, состояние Caddy и история измерений.
-
-Локальный запуск по-прежнему использует `http://localhost:8080` без Caddy и не требует домена.
+`Release` собирает один distroless-образ с Go-бинарником. `Deploy production` вручную выкатывает SHA-тег на **новый сервер** и управляет только контейнером приложения и SQLite volume. Пароль PostgreSQL для выката не нужен.

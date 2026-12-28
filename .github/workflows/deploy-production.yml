@@ -30,7 +30,7 @@ jobs:
     environment: production
 
     env:
-      APP_DOMAIN: ${{ vars.APP_DOMAIN }}
+      APP_PORT: 8080
       COLLECT_INTERVAL_MINUTES: 15
       PROJECT: waterlevel-production
       DEPLOY_DIR: /opt/waterlevel/production
@@ -94,16 +94,12 @@ jobs:
           SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT || 22 }}
           APP_IMAGE: ${{ steps.image.outputs.ref }}
         run: |
-          if [ -z "$APP_DOMAIN" ]; then
-            echo "Задайте APP_DOMAIN в переменных окружения production" >&2
-            exit 1
-          fi
-
-          # Перенос данных со старого сервера выполняется отдельным скриптом.
+          # Перенос данных со старого сервера выполняется отдельным скриптом;
+          # этот выкат управляет только Go-приложением и SQLite volume.
           umask 077
           cat > env.deploy <<EOF
           APP_IMAGE=${APP_IMAGE}
-          APP_DOMAIN=${APP_DOMAIN}
+          APP_PORT=${APP_PORT}
           COLLECT_INTERVAL_MINUTES=${COLLECT_INTERVAL_MINUTES}
           EOF
 
@@ -112,8 +108,6 @@ jobs:
 
           scp -i ~/.ssh/id_deploy -P "$SSH_PORT" \
             deploy/docker-compose.yml "$USER_NAME@$HOST:$DEPLOY_DIR/docker-compose.yml"
-          scp -i ~/.ssh/id_deploy -P "$SSH_PORT" \
-            deploy/Caddyfile "$USER_NAME@$HOST:$DEPLOY_DIR/Caddyfile"
           scp -i ~/.ssh/id_deploy -P "$SSH_PORT" \
             env.deploy "$USER_NAME@$HOST:$DEPLOY_DIR/.env"
 
@@ -126,7 +120,7 @@ jobs:
           SSH_PORT: ${{ secrets.DEPLOY_SSH_PORT || 22 }}
         run: |
           ssh -i ~/.ssh/id_deploy -p "$SSH_PORT" "$USER_NAME@$HOST" \
-            "chmod 600 '$DEPLOY_DIR/.env' && DEPLOY_DIR='$DEPLOY_DIR' PROJECT='$PROJECT' APP_DOMAIN='$APP_DOMAIN' ROLLBACK_ON_FAILURE='$ROLLBACK_ON_FAILURE' bash -s" \
+            "chmod 600 '$DEPLOY_DIR/.env' && DEPLOY_DIR='$DEPLOY_DIR' PROJECT='$PROJECT' APP_PORT='$APP_PORT' ROLLBACK_ON_FAILURE='$ROLLBACK_ON_FAILURE' bash -s" \
             < deploy/remote-deploy.sh
 
       - name: Убрать ключ

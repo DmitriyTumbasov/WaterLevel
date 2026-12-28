@@ -154,22 +154,6 @@
         const statusNode = document.getElementById("status");
         const refreshButton = document.getElementById("refreshButton");
 
-        function createAreaGradient(context, topColor, bottomColor) {
-            const {ctx, chartArea} = context.chart;
-            if (!chartArea) {
-                return topColor;
-            }
-
-            const gradient = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
-            gradient.addColorStop(0, topColor);
-            gradient.addColorStop(1, bottomColor);
-            return gradient;
-        }
-
-        function isLastPoint(context) {
-            return context.dataIndex === context.dataset.data.length - 1;
-        }
-
         const chart = new Chart(document.getElementById("historyChart"), {
             type: "line",
             data: {
@@ -178,38 +162,17 @@
                     label: "Уровень воды",
                     data: [],
                     borderColor: "#0f766e",
-                    fill: {
-                        target: "origin",
-                        above: context => createAreaGradient(
-                            context,
-                            "rgba(20, 184, 166, 0.18)",
-                            "rgba(20, 184, 166, 0.01)"
-                        ),
-                        below: context => createAreaGradient(
-                            context,
-                            "rgba(100, 116, 139, 0.01)",
-                            "rgba(100, 116, 139, 0.14)"
-                        )
-                    },
-                    borderWidth: 2.5,
-                    pointRadius: context => isLastPoint(context) ? 4 : 0,
-                    pointHoverRadius: 6,
-                    pointHitRadius: 12,
-                    pointBackgroundColor: "#0f766e",
-                    pointBorderColor: "#ffffff",
-                    pointBorderWidth: context => isLastPoint(context) ? 2 : 0,
+                    backgroundColor: "rgba(15, 118, 110, 0.12)",
+                    fill: true,
+                    borderWidth: 3,
+                    pointRadius: 3,
+                    pointHoverRadius: 5,
                     tension: 0.25
                 }]
             },
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                layout: {
-                    padding: {
-                        top: 8,
-                        right: 12
-                    }
-                },
                 interaction: {
                     mode: "index",
                     intersect: false
@@ -217,51 +180,17 @@
                 plugins: {
                     legend: {
                         display: false
-                    },
-                    tooltip: {
-                        backgroundColor: "#0f172a",
-                        cornerRadius: 10,
-                        displayColors: false,
-                        padding: 12,
-                        callbacks: {
-                            label: context => `Уровень: ${context.parsed.y} см`
-                        }
                     }
                 },
                 scales: {
                     x: {
-                        border: {
-                            display: false
-                        },
                         grid: {
-                            display: false
-                        },
-                        ticks: {
-                            color: "#64748b",
-                            font: {
-                                size: 12
-                            },
-                            maxRotation: 0,
-                            minRotation: 0,
-                            maxTicksLimit: 10,
-                            padding: 10
+                            color: "rgba(15, 23, 42, 0.06)"
                         }
                     },
                     y: {
-                        border: {
-                            display: false
-                        },
                         grid: {
-                            color: context => context.tick.value === 0 ? "#64748b" : "#e2e8f0",
-                            lineWidth: context => context.tick.value === 0 ? 1.5 : 1,
-                            drawTicks: false
-                        },
-                        ticks: {
-                            color: "#64748b",
-                            font: {
-                                size: 12
-                            },
-                            padding: 10
+                            color: "rgba(15, 23, 42, 0.08)"
                         }
                     }
                 }

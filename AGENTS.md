@@ -31,7 +31,7 @@ internal/
 └── storage/                    SQLite, схема и запросы (database/sql)
 Dockerfile                      мультистейдж, distroless nonroot
 docker-compose.yml              локальный запуск, только web + SQLite volume
-deploy/                         серверный Compose с Caddy, выкат и SSH-миграция
+deploy/                         серверный Compose, выкат и SSH-миграция
 ```
 
 Используется `modernc.org/sqlite` без CGo. ORM нет. Финальный образ не содержит
@@ -72,8 +72,7 @@ go test ./...
 go build ./...
 ```
 
-CI дополнительно проверяет, что `gofmt -l .` ничего не выводит, собирает Docker-образ
-и валидирует production Compose и Caddyfile.
+CI дополнительно проверяет, что `gofmt -l .` ничего не выводит, и собирает Docker-образ.
 
 Локальный запуск новой версии:
 
@@ -141,20 +140,15 @@ bash deploy/migrate-postgres-to-sqlite.sh
 `ghcr.io/dmitriytumbasov/waterlevel`. Прод выкатывается только вручную через
 `Deploy production` с одобрением человека.
 
-| Окружение | Внешние порты | Проект compose | Опрос источника | Откат |
+| Окружение | Порт | Проект compose | Опрос источника | Откат |
 |---|---|---|---|---|
-| production | 80 и 443, Caddy | `waterlevel-production` | раз в 15 минут | автоматический |
+| production | 8080 | `waterlevel-production` | раз в 15 минут | автоматический |
 
 - Выкатывается только SHA-тег. `latest` для выката и отката не использовать.
 - SSH-секреты окружения `production` должны указывать на новый сервер.
-- В переменных окружения `production` задаётся `APP_DOMAIN` без схемы и пути; DNS домена
-  должен указывать на новый сервер. Для HTTPS smoke-теста на сервере нужен `curl`.
-- Caddy автоматически управляет сертификатом и проксирует запросы к `web:8080`. Порт
-  приложения наружу не публикуется; `caddy-data` и `caddy-config` сохраняют его состояние.
-- На проде неудачный smoke-тест `https://$APP_DOMAIN/health` возвращает предыдущий
-  Go-образ автоматически.
-- `deploy/docker-compose.yml` содержит Caddy, web и named volumes для SQLite и Caddy.
-- Новый сервер не собирает образ приложения и не хранит исходный код.
+- На проде неудачный smoke-тест возвращает предыдущий Go-образ автоматически.
+- `deploy/docker-compose.yml` содержит только web и SQLite volume.
+- Новый сервер не собирает образ и не хранит исходный код.
 - Ручной откат — workflow с прошлым SHA-тегом. PostgreSQL для него не нужен.
 
 ## Границы

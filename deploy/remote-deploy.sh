@@ -6,36 +6,33 @@ set -euo pipefail
 
 : "${DEPLOY_DIR:?не задан DEPLOY_DIR}"
 : "${PROJECT:?не задан PROJECT}"
-: "${APP_PORT:?не задан APP_PORT}"
+: "${APP_DOMAIN:?не задан APP_DOMAIN}"
 
 cd "$DEPLOY_DIR"
 COMPOSE_FILE_PATH="$DEPLOY_DIR/docker-compose.yml"
+CADDYFILE_PATH="$DEPLOY_DIR/Caddyfile"
 ENV_FILE="$DEPLOY_DIR/.env"
 
-for file in "$COMPOSE_FILE_PATH" "$ENV_FILE"; do
+for file in "$COMPOSE_FILE_PATH" "$CADDYFILE_PATH" "$ENV_FILE"; do
   if [ ! -f "$file" ]; then
     echo "ОШИБКА: нет файла $file" >&2
     exit 1
   fi
 done
 
+if ! command -v curl >/dev/null 2>&1; then
+  echo "ОШИБКА: для HTTPS smoke-теста нужен curl" >&2
+  exit 1
+fi
+
 compose() {
   docker compose -p "$PROJECT" -f "$COMPOSE_FILE_PATH" --project-directory "$DEPLOY_DIR" --env-file "$ENV_FILE" "$@"
 }
 
 http_status() {
-  if command -v curl >/dev/null 2>&1; then
-    curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${APP_PORT}/health"
-    return
-  fi
-
-  local status_line
-  exec 3<>"/dev/tcp/127.0.0.1/${APP_PORT}" || return 1
-  printf 'GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
-  IFS= read -r status_line <&3 || { exec 3<&- 3>&-; return 1; }
-  exec 3<&- 3>&-
-  set -- $status_line
-  printf '%s' "${2:-}"
+  curl -s -o /dev/null -w '%{http_code}' \
+    --resolve "${APP_DOMAIN}:443:127.0.0.1" \
+    "https://${APP_DOMAIN}/health"
 }
 
 wait_for_health() {
@@ -66,6 +63,7 @@ fi
 backup_dir="$DEPLOY_DIR/backups/$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -m 700 -p "$backup_dir"
 cp -p "$COMPOSE_FILE_PATH" "$backup_dir/docker-compose.yml"
+cp -p "$CADDYFILE_PATH" "$backup_dir/Caddyfile"
 cp -p "$ENV_FILE" "$backup_dir/.env"
 chmod 600 "$backup_dir/.env"
 
@@ -92,8 +90,8 @@ fi
 echo "ОШИБКА: /health не ответил 200 за 150 секунд" >&2
 echo "--- состояние контейнеров ---" >&2
 compose ps >&2
-echo "--- последние строки лога приложения ---" >&2
-compose logs --tail 80 web >&2
+echo "--- последние строки логов ---" >&2
+compose logs --tail 80 caddy web >&2
 
 if [ "${ROLLBACK_ON_FAILURE:-false}" != "true" ]; then
   exit 1
@@ -105,6 +103,7 @@ fi
 
 echo "==> ОТКАТ на $previous_image" >&2
 cp -p "$backup_dir/docker-compose.yml" "$COMPOSE_FILE_PATH"
+cp -p "$backup_dir/Caddyfile" "$CADDYFILE_PATH"
 cp -p "$backup_dir/.env" "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 compose up -d --remove-orphans
